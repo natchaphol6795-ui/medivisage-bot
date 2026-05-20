@@ -1,19 +1,15 @@
 from flask import Flask, request, jsonify
-import requests
+import http.client
 import json
 import os
+import ssl
 
 app = Flask(__name__)
 
-CHANNEL_ACCESS_TOKEN = os.environ.get("CHANNEL_ACCESS_TOKEN", "vTVEsI1KzFzk7FPBUSxoCcJcLVkloUeVW84lZSSjAAvVw7ZWw6G9OFRWrmBlF07ej8Izi+7Zj+sHw9Iasin6hH3dLXIt/ot7WYtOsQefShMREmmYP3mD3ePp2Zu3VE3X1wX1sxytz9liCyCVlx9JMwdB04t89/1O/w1cDnyilFU=")
-YOUR_USER_ID = os.environ.get("YOUR_USER_ID", "U8ae0f20e272dba46ae1744d6027855e1")
+CHANNEL_ACCESS_TOKEN = os.environ.get("CHANNEL_ACCESS_TOKEN", "")
+YOUR_USER_ID = os.environ.get("YOUR_USER_ID", "")
 
 def send_line_message(hook: str, script: str, topic: str = ""):
-    url = "https://api.line.me/v2/bot/message/push"
-    headers = {
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {CHANNEL_ACCESS_TOKEN}"
-    }
     divider = "─" * 30
     message_text = f"""🎬 คอนเทนต์ใหม่ — Medivisage
 {divider}
@@ -30,12 +26,22 @@ def send_line_message(hook: str, script: str, topic: str = ""):
 {divider}
 ✅ โดย ติ๊ก Content Creator"""
 
-    payload = {
+    payload = json.dumps({
         "to": YOUR_USER_ID,
         "messages": [{"type": "text", "text": message_text}]
+    })
+
+    context = ssl.create_default_context()
+    conn = http.client.HTTPSConnection("api.line.me", context=context)
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {CHANNEL_ACCESS_TOKEN}"
     }
-    r = requests.post(url, headers=headers, data=json.dumps(payload))
-    return r.status_code == 200
+    conn.request("POST", "/v2/bot/message/push", payload, headers)
+    res = conn.getresponse()
+    data = res.read()
+    conn.close()
+    return res.status == 200, res.status, data.decode("utf-8")
 
 @app.route("/", methods=["GET"])
 def home():
@@ -54,12 +60,18 @@ def send():
     if not hook or not script:
         return jsonify({"error": "hook and script are required"}), 400
 
-    success = send_line_message(hook=hook, script=script, topic=topic)
+    success, status_code, response_body = send_line_message(
+        hook=hook, script=script, topic=topic
+    )
 
     if success:
         return jsonify({"status": "success", "message": "ส่ง Line สำเร็จแล้วครับ!"})
     else:
-        return jsonify({"status": "error", "message": "ส่งไม่สำเร็จ"}), 500
+        return jsonify({
+            "status": "error",
+            "code": status_code,
+            "detail": response_body
+        }), 500
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
